@@ -1,81 +1,90 @@
-import { nativeTheme } from "electron";
-import { SettingsStore } from "./Stores";
-import { HandleTheme } from "./Theme";
-import "./Theme";
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { computeShouldUseDarkColors, HandleTheme } from "./Theme";
 
-vi.mock("electron", () => ({
-  app: {
-    getPath: vi.fn().mockReturnValue(""),
-  },
-  nativeTheme: {
-    on: vi.fn(),
-    themeSource: vi.fn(),
+const setMock = vi.fn();
+const getMock = vi.fn();
+
+vi.mock("./Shared", () => ({
+  HandleError: vi.fn(),
+}));
+
+vi.mock("./Stores", () => ({
+  SettingsStore: {
+    set: (...args: unknown[]) => setMock(...args),
+    get: (...args: unknown[]) => getMock(...args),
   },
 }));
 
-vi.mock("./Stores", () => {
-  return {
-    SettingsStore: {
-      set: vi.fn(),
-      get: vi.fn(),
-    },
-  };
-});
+function stubMatchMedia(prefersDark: boolean): void {
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: prefersDark,
+    media: query,
+    onchange: null,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    dispatchEvent: vi.fn(),
+  }));
+}
 
-vi.mock("./index.js", () => {
-  return {
-    mainWindow: vi.fn(),
-  };
-});
+describe("computeShouldUseDarkColors", () => {
+  beforeEach(() => {
+    setMock.mockClear();
+    getMock.mockClear();
+    stubMatchMedia(false);
+  });
 
-const nativeThemeListener = vi
-  .mocked(nativeTheme)
-  .on.mock.calls.find((call) => call[0] === "updated")?.[1];
+  it("returns true for the explicit dark theme", () => {
+    expect(computeShouldUseDarkColors("dark")).toBe(true);
+  });
 
-describe("nativeTheme.on", () => {
-  it("Sets dark setting when themeSource is dark", () => {
-    vi.mocked(nativeTheme).themeSource = "dark";
-    nativeThemeListener!();
-    expect(SettingsStore.set).toHaveBeenCalledWith("shouldUseDarkColors", true);
+  it("returns false for the explicit light theme", () => {
+    expect(computeShouldUseDarkColors("light")).toBe(false);
   });
-  it("Sets light setting when themeSource is light", () => {
-    vi.mocked(nativeTheme).themeSource = "light";
-    nativeThemeListener!();
-    expect(SettingsStore.set).toHaveBeenCalledWith(
-      "shouldUseDarkColors",
-      false,
-    );
+
+  it("follows the OS (dark) when set to system", () => {
+    stubMatchMedia(true);
+    expect(computeShouldUseDarkColors("system")).toBe(true);
   });
-  it("Sets dark setting when themeSource is system and OS is set to dark", () => {
-    vi.mocked(nativeTheme).themeSource = "system";
-    //@ts-expect-error Read-only, but we're mocking it.
-    vi.mocked(nativeTheme).shouldUseDarkColors = true;
-    nativeThemeListener!();
-    expect(SettingsStore.set).toHaveBeenCalledWith("shouldUseDarkColors", true);
+
+  it("follows the OS (light) when set to system", () => {
+    stubMatchMedia(false);
+    expect(computeShouldUseDarkColors("system")).toBe(false);
   });
-  it("Sets dark setting when themeSource is system and OS is set to dark", () => {
-    vi.mocked(nativeTheme).themeSource = "system";
-    //@ts-expect-error Read-only, but we're mocking it.
-    vi.mocked(nativeTheme).shouldUseDarkColors = false;
-    nativeThemeListener!();
-    expect(SettingsStore.set).toHaveBeenCalledWith(
-      "shouldUseDarkColors",
-      false,
-    );
+
+  it("falls back to system for an unknown theme", () => {
+    stubMatchMedia(true);
+    expect(computeShouldUseDarkColors("unknown")).toBe(true);
   });
 });
 
 describe("HandleTheme", () => {
-  it("If passed color theme is dark, the actual themeSource will be dark", () => {
+  beforeEach(() => {
+    setMock.mockClear();
+    getMock.mockClear();
+    stubMatchMedia(false);
+  });
+
+  it("stores dark when the dark theme is selected", () => {
     HandleTheme("dark");
-    expect(nativeTheme.themeSource).toBe("dark");
+    expect(setMock).toHaveBeenCalledWith("shouldUseDarkColors", true);
   });
-  it("If an unkown color theme is passed, it will fallback to system", () => {
-    HandleTheme("unknown_theme");
-    expect(nativeTheme.themeSource).toBe("system");
+
+  it("stores light when the light theme is selected", () => {
+    HandleTheme("light");
+    expect(setMock).toHaveBeenCalledWith("shouldUseDarkColors", false);
   });
-  it("If passed color theme is undefined, it will fallback to system", () => {
+
+  it("stores the OS preference when set to system", () => {
+    stubMatchMedia(true);
+    HandleTheme("system");
+    expect(setMock).toHaveBeenCalledWith("shouldUseDarkColors", true);
+  });
+
+  it("falls back to system when the theme is undefined", () => {
+    stubMatchMedia(false);
     HandleTheme(undefined);
-    expect(nativeTheme.themeSource).toBe("system");
+    expect(setMock).toHaveBeenCalledWith("shouldUseDarkColors", false);
   });
 });

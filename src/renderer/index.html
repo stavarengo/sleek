@@ -3,9 +3,21 @@
   <head>
     <meta charset="utf-8" />
     <meta
-      http-equiv="Content-Security-Policy"
-      content="script-src 'self' https://www.datenkrake.eu"
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' 'unsafe-inline' https://www.datenkrake.eu; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://www.datenkrake.eu; connect-src 'self' https://www.datenkrake.eu; font-src 'self' data:; manifest-src 'self'"
+    />
+    <meta name="theme-color" content="#212224" />
+    <meta
+      name="description"
+      content="sleek is a free and open-source todo.txt manager for the web"
+    />
+    <link rel="icon" type="image/png" href="./icon.png" />
+    <link rel="apple-touch-icon" href="./icon.png" />
+    <link rel="manifest" href="./manifest.webmanifest" />
     <title>sleek</title>
   </head>
 

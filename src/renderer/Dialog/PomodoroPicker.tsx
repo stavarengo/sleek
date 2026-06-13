@@ -1,7 +1,7 @@
 import React from "react";
 import FormControl from "@mui/material/FormControl";
 import TextField from "@mui/material/TextField";
-import PomodoroIcon from "../../../resources/pomodoro.svg?asset";
+import PomodoroIcon from "../../../resources/pomodoro.svg?url";
 import "./PomodoroPicker.scss";
 
 interface PomodoroPickerComponentProps {

@@ -48,20 +48,6 @@ const visibleSettings: VisibleSettings = {
     style: "toggle",
     help: "https://github.com/ransome1/sleek/wiki/Human-friendly-dates",
   },
-  tray: {
-    style: "toggle",
-  },
-  invertTrayColor: {
-    style: "toggle",
-    dependsOn: ["tray"],
-  },
-  startMinimized: {
-    style: "toggle",
-    dependsOn: ["tray"],
-  },
-  menuBarVisibility: {
-    style: "toggle",
-  },
   bulkTodoCreation: {
     style: "toggle",
     help: "https://github.com/ransome1/sleek/wiki/Multi%E2%80%90line-text-field#bulk-todo-creation",

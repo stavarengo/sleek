@@ -1,72 +1,32 @@
-import fs from "fs";
 import { Item } from "jstodotxt";
 import { linesInFile } from "../DataRequest/CreateTodoObjects";
 import { getActiveFile } from "./Active";
 import { SettingsStore } from "../Stores";
 import { replaceSpeakingDatesWithAbsoluteDates } from "../Date";
 import { lineBreakPlaceholder } from "../Shared";
+import { dataRequest, searchString } from "../DataRequest/DataRequest";
+import { HandleError } from "../Shared";
+import { setContent } from "../../web/fileSystem";
+import { emit } from "../../web/bus";
 
 /**
- * Safely writes content to a file using atomic operations:
- * 1. Write to temporary file
- * 2. Verify temporary file was created
- * 3. Create backup of original file
- * 4. Rename (atomic operation on most filesystems)
- * 5. Clean up backup on success
+ * Writes content to a todo.txt file.
  *
- * Ensures data integrity if process crashes mid-write.
+ * Persistence goes through the File System Access engine, which updates the
+ * synchronous in-memory cache immediately and then atomically commits to disk
+ * via a writable stream (it writes to a swap file and swaps on close, replacing
+ * the former temp-file + rename routine).
  *
- * Use this for critical operations where data loss is unacceptable:
- * - Archiving (moves data between files)
- * - Any modification of existing todo.txt files
- *
- * @param string Content to write
- * @param filePath Path to target file
- * @throws Error if write operation fails (original file remains unchanged)
+ * Because the cache is updated synchronously, the grid is refreshed right away
+ * by re-emitting a data request — in the desktop app this was triggered by the
+ * file watcher reacting to our own write.
  */
 const writeToFile = (string: string, filePath: string): void => {
-  const tempFilePath = `${filePath}.tmp`;
-  const backupFilePath = `${filePath}.bak`;
-
-  try {
-    if (process.mas) {
-      // MAS: Direct write without temp files (less safe but required by sandbox)
-      fs.writeFileSync(filePath, string + "\n", "utf-8");
-    } else {
-      // Step 1: Write to temporary file
-      fs.writeFileSync(tempFilePath, string + "\n", "utf-8");
-
-      // Step 2: Verify temporary file exists and is readable
-      if (!fs.existsSync(tempFilePath)) {
-        throw new Error(`Failed to create temporary file: ${tempFilePath}`);
-      }
-
-      // Step 3: Create backup of original file if it exists
-      if (fs.existsSync(filePath)) {
-        fs.copyFileSync(filePath, backupFilePath);
-      }
-
-      // Step 4: Atomically replace original file with temporary file
-      fs.renameSync(tempFilePath, filePath);
-
-      // Step 5: Clean up backup on success
-      if (fs.existsSync(backupFilePath)) {
-        fs.unlinkSync(backupFilePath);
-      }
-    }
-  } catch (error) {
-    // Cleanup on error
-    if (fs.existsSync(tempFilePath)) {
-      try {
-        fs.unlinkSync(tempFilePath);
-      } catch {
-        // Ignore cleanup errors
-      }
-    }
-    throw new Error(
-      `Failed to write file ${filePath}: ${error instanceof Error ? error.message : String(error)}`,
-    );
-  }
+  // Persist asynchronously; surface permission/IO failures via the snackbar.
+  setContent(filePath, string).catch((error) => {
+    if (error instanceof Error) HandleError(error);
+  });
+  emit("requestData", dataRequest(searchString));
 };
 
 const removeLineFromFile = (lineNumber: number) => {

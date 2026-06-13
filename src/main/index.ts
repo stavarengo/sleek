@@ -1,262 +1,60 @@
-import { app, BrowserWindow, nativeImage } from "electron";
-import { fileURLToPath } from "url";
-import fs from "fs";
-import { SettingsStore, setMainWindow } from "./Stores.js";
-import { CreateMenu } from "./Menu.js";
-import { createFileWatcher, watcher } from "./File/Watcher";
-import { registerTodoFile } from "./File/File";
-import { CreateTray } from "./Tray";
-import macIcon from "../../build/icon.icns?asset";
-import windowsIcon from "../../resources/icon.ico?asset";
-import linuxIcon from "../../resources/icon.png?asset";
-import { HandleTheme } from "./Theme.js";
-import "./IpcMain.js";
-import { FSWatcher } from "chokidar";
+// Web bootstrap for sleek.
+//
+// This module used to be the Electron main-process entry point. In the web
+// build it provides the small surface the rest of the former main-process code
+// expects — a `mainWindow` whose `webContents.send` routes through the in-browser
+// message bus — plus `initBackend()`, which restores persisted files, starts
+// the file watcher and asks for notification permission.
+
+import { emit } from "../web/bus";
+import { loadPersisted } from "../web/fileSystem";
+import { SettingsStore } from "./Stores";
+import { startFileSync } from "./File/Watcher";
+import { dataRequest, searchString } from "./DataRequest/DataRequest";
+import { maybeRequestNotificationPermission } from "./Notifications";
 import { File } from "@sleek-types";
 
-const startTime = performance.now();
-const environment: string | undefined = process.env.NODE_ENV;
-let mainWindow: BrowserWindow | null = null;
-const eventListeners: Record<string, EventListener | undefined> & {
-  watcher?: FSWatcher;
-} = {};
-let resizeTimeout: NodeJS.Timeout | undefined;
-const gotTheLock = () => {
-  if (process.mas) return true; // todo remove when fixed https://github.com/electron/electron/issues/35540
-  return app.requestSingleInstanceLock();
+// Stand-in for Electron's BrowserWindow. Every backend `webContents.send(...)`
+// now delivers a message to renderer listeners through the bus.
+export const mainWindow = {
+  webContents: {
+    send: (channel: string, ...args: unknown[]) => emit(channel, ...args),
+  },
 };
 
-const HandleCreateWindow = () => {
-  const wins = BrowserWindow.getAllWindows();
-  if (wins.length === 0) {
-    createMainWindow();
-  } else {
-    wins[0].focus();
-  }
-};
+// Retained for compatibility with code that referenced Electron's window
+// lifecycle. In a single-page web app these are effectively no-ops.
+export const eventListeners: Record<string, unknown> = {};
 
-const handleClosed = async () => {
-  if (watcher) await watcher.close();
-  mainWindow = null;
-  setMainWindow(null);
-  eventListeners.handleClosed = undefined;
-  eventListeners.handleResize = undefined;
-  eventListeners.handleMove = undefined;
-  eventListeners.handleShow = undefined;
-  eventListeners.handleMaximize = undefined;
-  eventListeners.handleUnmaximize = undefined;
-  eventListeners.HandleCreateWindow = undefined;
-  eventListeners.handleWindowAllClosed = undefined;
-  eventListeners.handleWillQuit = undefined;
-  eventListeners.handleBeforeQuit = undefined;
-  eventListeners.watcher = undefined;
-};
-
-const handleResize = () => {
-  clearTimeout(resizeTimeout);
-  resizeTimeout = setTimeout(() => {
-    const rectangle = mainWindow?.getBounds();
-    if (!rectangle) return;
-    const width = rectangle.width;
-    const height = rectangle.height;
-    SettingsStore.set("windowDimensions", { width, height });
-    SettingsStore.set("windowMaximized", false);
-  }, 500);
-};
-
-const handleMove = () => {
-  clearTimeout(resizeTimeout);
-  resizeTimeout = setTimeout(() => {
-    const rectangle = mainWindow?.getBounds();
-    if (!rectangle) return;
-    const x = rectangle.x;
-    const y = rectangle.y;
-    SettingsStore.set("windowPosition", { x, y });
-    SettingsStore.set("windowMaximized", false);
-  }, 500);
-};
-
-const handleUnmaximize = () => {
-  clearTimeout(resizeTimeout);
-  resizeTimeout = setTimeout(() => {
-    SettingsStore.set("windowMaximized", false);
-  }, 500);
-};
-
-const handleMaximize = () => {
-  clearTimeout(resizeTimeout);
-  resizeTimeout = setTimeout(() => {
-    SettingsStore.set("windowMaximized", true);
-  }, 500);
-};
-
-const handleShow = () => {
-  app.dock?.show();
-};
-
-const handleWindowSizeAndPosition = () => {
-  const isMaximized = SettingsStore.get("windowMaximized");
-  if (isMaximized) {
-    mainWindow?.maximize();
-    return;
-  }
-
-  const windowDimensions = SettingsStore.get("windowDimensions");
-
-  if (windowDimensions) {
-    const { width, height } = windowDimensions;
-    mainWindow?.setSize(width, height);
-
-    const windowPosition = SettingsStore.get("windowPosition");
-    if (windowPosition) {
-      const { x, y } = windowPosition;
-      mainWindow?.setPosition(x, y);
-    }
-  }
-};
-
-const createMainWindow = () => {
-  const shouldUseDarkColors: boolean = SettingsStore.get("shouldUseDarkColors");
-  const shouldShowMenubar: boolean = SettingsStore.get("menuBarVisibility");
-  mainWindow = new BrowserWindow({
-    width: 1280,
-    height: 1000,
-    show: false,
-    backgroundColor: shouldUseDarkColors ? "#212224" : "#fff",
-    autoHideMenuBar: !shouldShowMenubar,
-    icon:
-      process.platform === "win32"
-        ? nativeImage.createFromPath(windowsIcon)
-        : process.platform === "darwin"
-          ? nativeImage.createFromPath(macIcon)
-          : nativeImage.createFromPath(linuxIcon),
-    webPreferences: {
-      spellcheck: false,
-      contextIsolation: true,
-      nodeIntegration: false,
-      preload: fileURLToPath(new URL("../preload/index.mjs", import.meta.url)),
-      sandbox: false,
-    },
-  });
-  setMainWindow(mainWindow);
-
-  mainWindow.once("ready-to-show", () => {
-    if (!mainWindow) return;
-    mainWindow.setMenuBarVisibility(shouldShowMenubar);
-    mainWindow.show();
-    const endTime = performance.now();
-    console.log(`Startup time: ${(endTime - startTime).toFixed(2)} ms`);
-
-    const files: File[] = (SettingsStore.get("files") as File[]) || [];
-    createFileWatcher(files);
-    CreateMenu(files);
-  });
-
-  mainWindow
-    .on("resize", handleResize)
-    .on("move", handleMove)
-    .on("show", handleShow)
-    .on("closed", handleClosed)
-    .on("maximize", handleMaximize)
-    .on("unmaximize", handleUnmaximize);
-
-  if (!app.isPackaged && process.env["ELECTRON_RENDERER_URL"]) {
-    mainWindow.loadURL(process.env["ELECTRON_RENDERER_URL"]);
-  } else {
-    mainWindow.loadFile(
-      fileURLToPath(new URL("../renderer/index.html", import.meta.url)),
-    );
-  }
-
-  handleWindowSizeAndPosition();
-
-  const colorTheme: string = SettingsStore.get("colorTheme");
-  HandleTheme(colorTheme);
-
-  eventListeners.handleClosed = handleClosed;
-  eventListeners.handleResize = handleResize;
-  eventListeners.handleMove = handleMove;
-  eventListeners.handleShow = handleShow;
-  eventListeners.handleMaximize = handleMaximize;
-  eventListeners.handleUnmaximize = handleUnmaximize;
-
-  const customStylesPath: string = SettingsStore.get("customStylesPath");
-  if (customStylesPath) {
-    fs.readFile(customStylesPath, "utf8", (error: Error | null, data) => {
-      if (!error) {
-        mainWindow?.webContents.insertCSS(data);
-        console.error("Styles injected found in CSS file:", customStylesPath);
-      } else {
-        console.error(
-          "Could not read custom CSS file. More info: https://github.com/ransome1/sleek/wiki/Custom-CSS",
-        );
-      }
-    });
-  }
-
-  if (environment === "development") {
-    mainWindow.webContents.openDevTools();
-  }
-};
-
-const handleWindowAllClosed = () => {
-  const tray = SettingsStore.get("tray");
-  if (process.platform !== "darwin" && !tray) {
-    app.quit();
-  } else if (process.platform === "darwin" && tray) {
-    app.dock?.hide();
-  } else {
-    mainWindow?.hide();
-  }
-};
-
-const handleBeforeQuit = () => {
-  app.releaseSingleInstanceLock();
-};
-
-const handleOpenFile = (path) => {
+export const HandleCreateWindow = (): void => {
   try {
-    if (path) registerTodoFile(path, null);
-  } catch (error) {
-    console.error(error);
+    window.focus();
+  } catch {
+    // ignore
   }
 };
 
-if (!gotTheLock) {
-  app.quit();
-} else {
-  app
-    .on("second-instance", () => {
-      if (mainWindow) {
-        mainWindow.show();
-      }
-    })
-    .on("window-all-closed", handleWindowAllClosed)
-    .on("before-quit", handleBeforeQuit)
-    .on("activate", HandleCreateWindow)
-    .on("open-file", (event, path) => {
-      event.preventDefault();
-      setTimeout(() => {
-        handleOpenFile(path);
-      }, 1000);
-    });
+let initialized = false;
 
-  app
-    .whenReady()
-    .then(() => {
-      const tray = SettingsStore.get("tray");
-      const startMinimized = SettingsStore.get("startMinimized");
-      if (tray) CreateTray();
-      if (tray && startMinimized) {
-        app.dock?.hide();
-      } else {
-        createMainWindow();
-      }
-      eventListeners.HandleCreateWindow = HandleCreateWindow;
-      eventListeners.handleWindowAllClosed = handleWindowAllClosed;
-      eventListeners.handleBeforeQuit = handleBeforeQuit;
-      eventListeners.handleOpenFile = handleOpenFile;
-    })
-    .catch(console.error);
+export async function initBackend(): Promise<void> {
+  if (initialized) return;
+  initialized = true;
+
+  try {
+    await loadPersisted();
+  } catch (error) {
+    console.warn("Could not restore persisted files:", error);
+  }
+
+  const files = (SettingsStore.get("files") as File[]) || [];
+
+  // Request notification permission up front when notifications are enabled
+  // (also retried on the first user gesture by the file-sync layer).
+  void maybeRequestNotificationPermission();
+
+  // Refresh accessible files from disk and begin watching them for changes.
+  await startFileSync(files);
+
+  // Render whatever could be restored immediately.
+  emit("requestData", dataRequest(searchString));
 }
-export { mainWindow, HandleCreateWindow, eventListeners };

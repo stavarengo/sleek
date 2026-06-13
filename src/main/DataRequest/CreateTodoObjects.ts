@@ -1,4 +1,3 @@
-import { app } from "electron";
 import { Item } from "jstodotxt";
 import { SettingsStore } from "../Stores";
 import { HandleNotification } from "../Notifications";
@@ -12,6 +11,23 @@ import { Badge, TodoObject } from "@sleek-types";
 
 let linesInFile: string[];
 const badge: Badge = { count: 0 };
+
+// Web App Badging API — the browser replacement for Electron's app.setBadgeCount.
+function setBadgeCount(count: number): void {
+  const nav = navigator as Navigator & {
+    setAppBadge?: (contents?: number) => Promise<void>;
+    clearAppBadge?: () => Promise<void>;
+  };
+  try {
+    if (count > 0) {
+      void nav.setAppBadge?.(count);
+    } else {
+      void nav.clearAppBadge?.();
+    }
+  } catch {
+    // Badging is best-effort and not supported everywhere.
+  }
+}
 
 function createTodoObject(
   lineNumber: number,
@@ -150,7 +166,7 @@ function createTodoObjects(fileContent: string | null): TodoObject[] | [] {
     })
     .filter(Boolean) as TodoObject[];
 
-  app.setBadgeCount(badge.count);
+  setBadgeCount(badge.count);
 
   return todoObjects;
 }

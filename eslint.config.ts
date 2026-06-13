@@ -16,14 +16,24 @@ export default defineConfig([
     extends: ["js/recommended"],
   },
   {
-    files: ["src/renderer/**/*.{js,mjs,cjs,ts,mts,cts,jsx,tsx"],
+    // sleek now runs entirely in the browser (the former main-process modules
+    // under src/main use web platform APIs), so all of src targets the browser.
+    files: ["src/**/*.{js,mjs,cjs,ts,mts,cts,jsx,tsx}"],
     languageOptions: { globals: { ...globals.browser } },
-  },
-  {
-    files: ["src/{main,preload}/**/*.{js,mjs,cjs,ts,mts,cts,jsx,tsx"],
-    languageOptions: { globals: { ...globals.node } },
   },
   tseslint.configs.recommended,
   pluginReact.configs.flat["jsx-runtime"],
   eslintConfigPrettier,
+  {
+    rules: {
+      "@typescript-eslint/no-unused-vars": [
+        "error",
+        {
+          argsIgnorePattern: "^_",
+          varsIgnorePattern: "^_",
+          caughtErrorsIgnorePattern: "^_",
+        },
+      ],
+    },
+  },
 ]);

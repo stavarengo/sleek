@@ -1,17 +1,24 @@
 /// <reference types="vitest/config" />
-import { defineConfig } from "vite";
-import { resolve } from "path";
-import { config } from "./electron.vite.config.js";
+import { defineConfig } from "vitest/config";
+import react from "@vitejs/plugin-react";
+import { fileURLToPath } from "url";
 
 export default defineConfig({
-  test: config.test,
-  build: {
-    rollupOptions: {
-      input: {
-        index: resolve(__dirname, "src/renderer/index.html"),
-      },
+  plugins: [react()],
+  resolve: {
+    alias: {
+      "@sleek-types": fileURLToPath(
+        new URL("./src/@types/index.ts", import.meta.url),
+      ),
+      "@": fileURLToPath(new URL("./src", import.meta.url)),
     },
   },
-  assetsInclude: ["**/*.icns", "**/*.ico", "**/*.png"],
-  ...config.renderer,
+  define: {
+    "process.env.NODE_ENV": JSON.stringify("test"),
+  },
+  test: {
+    globals: true,
+    environment: "jsdom",
+    setupFiles: ["src/setupTests.ts"],
+  },
 });

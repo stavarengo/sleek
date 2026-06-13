@@ -1,17 +1,10 @@
-import { app } from "electron";
-import path from "path";
-import { mainWindow } from "./index.js";
+import { mainWindow } from "./index";
 
-export const userDataDirectory: string =
-  process.env.NODE_ENV === "development"
-    ? path.join(app.getPath("userData"), "userData-Development")
-    : path.join(app.getPath("userData"), "userData");
-
+// Control character used as an internal placeholder for line breaks inside a
+// single todo.txt line (todo.txt is a one-line-per-task format).
 export const lineBreakPlaceholder: string = String.fromCharCode(16);
 
 export function HandleError(error: Error): void {
   console.error(error);
-  if (mainWindow && mainWindow.webContents) {
-    mainWindow.webContents.send("responseFromMainProcess", error);
-  }
+  mainWindow.webContents.send("responseFromMainProcess", error);
 }

@@ -1,6 +1,4 @@
-import crypto from "crypto";
 import { DateTime } from "luxon";
-import { Notification } from "electron";
 import { SettingsStore, NotificationsStore, FiltersStore } from "./Stores";
 import { checkForSearchMatches } from "./Filters/Search";
 import { SearchFilter, Badge } from "@sleek-types";
@@ -20,6 +18,18 @@ export const GetToday = (): DateTime => DateTime.now().startOf("day");
 
 const getThresholdDay = (today: DateTime): DateTime =>
   today.plus({ days: getNotificationThreshold() });
+
+// Synchronous, dependency-free string hash (FNV-1a, 32-bit). The data pipeline
+// calls HandleNotification synchronously, so the async Web Crypto digest cannot
+// be used here. The hash only needs to be stable to de-duplicate notifications.
+export function hashString(input: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16).padStart(8, "0");
+}
 
 export function MustNotify(dueDate: DateTime, thresholdDay: DateTime): boolean {
   return dueDate < thresholdDay;
@@ -60,6 +70,29 @@ export function CountBadge(
   if (dueDate < thresholdDay) badge.count++;
 }
 
+/** Ask the browser for notification permission when notifications are enabled. */
+export async function maybeRequestNotificationPermission(): Promise<void> {
+  try {
+    if (typeof Notification === "undefined") return;
+    if (!SettingsStore.get("notificationsAllowed")) return;
+    if (Notification.permission === "default") {
+      await Notification.requestPermission();
+    }
+  } catch {
+    // ignore — notifications simply stay unavailable
+  }
+}
+
+function showNotification(title: string, body: string): void {
+  try {
+    if (typeof Notification === "undefined") return;
+    if (Notification.permission !== "granted") return;
+    new Notification(title, { body, silent: false });
+  } catch (error) {
+    console.warn("Could not display notification:", error);
+  }
+}
+
 export function HandleNotification(
   due: string,
   body: string,
@@ -70,18 +103,13 @@ export function HandleNotification(
   const today = GetToday();
   const thresholdDay = getThresholdDay(today);
   const dueDate = DateTime.fromISO(due);
-  const hash = crypto.createHash("sha256").update(body).digest("hex");
+  const hash = hashString(body);
 
   CountBadge(dueDate, badge, thresholdDay);
 
   if (SuppressNotification(dueDate, body, hash, today, thresholdDay)) return;
 
-  const notification = new Notification({
-    title: CreateTitle(dueDate, today),
-    body,
-    silent: false,
-  });
-  notification.show();
+  showNotification(CreateTitle(dueDate, today), body);
 
   const notificationHashes = getNotifiedHashes();
   notificationHashes.push(hash);

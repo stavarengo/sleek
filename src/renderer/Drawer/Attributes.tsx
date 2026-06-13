@@ -6,7 +6,7 @@ import Link from "@mui/material/Link";
 import HelpIcon from "@mui/icons-material/Help";
 import Badge from "@mui/material/Badge";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
-import PomodoroIcon from "../../../resources/pomodoro.svg?asset";
+import PomodoroIcon from "../../../resources/pomodoro.svg?url";
 import VisibilityOffIcon from "@mui/icons-material/VisibilityOff";
 import AirIcon from "@mui/icons-material/Air";
 import {
