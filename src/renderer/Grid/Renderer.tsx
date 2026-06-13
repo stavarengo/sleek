@@ -4,7 +4,7 @@ import ReactMarkdown, { Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import Chip from "@mui/material/Chip";
 import Tooltip from "@mui/material/Tooltip";
-import PomodoroIcon from "../../../resources/pomodoro.svg?asset";
+import PomodoroIcon from "../../../resources/pomodoro.svg?url";
 import DatePickerInline from "./DatePickerInline";
 import OpenInNewIcon from "@mui/icons-material/OpenInNew";
 import { handleLinkClick, HandleFilterSelect, IsSelected } from "../Shared";

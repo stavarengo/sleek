@@ -1,4 +1,3 @@
-import { ChokidarOptions } from "chokidar";
 import { File, Sorting } from ".";
 
 export interface SettingStore {
@@ -28,6 +27,7 @@ export interface SettingStore {
   fileSorting: boolean;
   sortCompletedLast: boolean;
   dueDateInTheFuture: boolean;
+  thresholdDateInTheFuture: boolean;
 
   files: File[];
   sorting: Sorting[];
@@ -48,7 +48,6 @@ export interface SettingStore {
   shouldUseDarkColors: boolean;
   customStylesPath: string;
   excludeLinesWithPrefix: string[];
-  chokidarOptions: ChokidarOptions;
 
   __internal__: {
     migrations: {

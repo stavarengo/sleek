@@ -1,30 +1,51 @@
-import { nativeTheme } from "electron";
+// Theme handling backed by the CSS `prefers-color-scheme` media query, the web
+// replacement for Electron's nativeTheme. `shouldUseDarkColors` is derived from
+// the user's colorTheme setting ("system" follows the OS) and kept in the
+// settings store, which the renderer reads to pick the MUI palette.
+
 import { SettingsStore } from "./Stores";
 import { HandleError } from "./Shared";
-import { UpdateTrayImage } from "./Tray";
 
-nativeTheme.on("updated", (): void => {
+const DARK_QUERY = "(prefers-color-scheme: dark)";
+
+function systemPrefersDark(): boolean {
+  if (
+    typeof window === "undefined" ||
+    typeof window.matchMedia !== "function"
+  ) {
+    return false;
+  }
+  return window.matchMedia(DARK_QUERY).matches;
+}
+
+export function computeShouldUseDarkColors(
+  colorTheme: string | undefined,
+): boolean {
+  if (colorTheme === "dark") return true;
+  if (colorTheme === "light") return false;
+  return systemPrefersDark();
+}
+
+export function HandleTheme(colorTheme: string | undefined): void {
   try {
-    if (nativeTheme.themeSource === "system") {
-      SettingsStore.set("shouldUseDarkColors", nativeTheme.shouldUseDarkColors);
-    } else if (nativeTheme.themeSource === "dark") {
-      SettingsStore.set("shouldUseDarkColors", true);
-    } else {
-      SettingsStore.set("shouldUseDarkColors", false);
-    }
-    UpdateTrayImage();
+    SettingsStore.set(
+      "shouldUseDarkColors",
+      computeShouldUseDarkColors(colorTheme),
+    );
   } catch (error) {
     if (error instanceof Error) HandleError(error);
   }
-});
+}
 
-export function HandleTheme(colorTheme): void {
-  if (colorTheme != "dark" && colorTheme != "light" && colorTheme != "system") {
-    nativeTheme.themeSource = "system";
-  } else {
-    nativeTheme.themeSource = colorTheme;
-  }
-  // Sync immediately rather than waiting for the "updated" event, which is not
-  // guaranteed to fire if themeSource was already set to this value.
-  SettingsStore.set("shouldUseDarkColors", nativeTheme.shouldUseDarkColors);
+// Keep the "system" theme in sync with live OS appearance changes.
+if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
+  window.matchMedia(DARK_QUERY).addEventListener("change", () => {
+    try {
+      if (SettingsStore.get("colorTheme") === "system") {
+        SettingsStore.set("shouldUseDarkColors", systemPrefersDark());
+      }
+    } catch (error) {
+      if (error instanceof Error) HandleError(error);
+    }
+  });
 }

@@ -1,6 +1,4 @@
 import { expect, beforeEach, describe, it, vi } from "vitest";
-import crypto from "crypto";
-import { Notification } from "electron";
 import {
   MustNotify,
   CreateTitle,
@@ -8,6 +6,7 @@ import {
   CountBadge,
   HandleNotification,
   GetToday,
+  hashString,
 } from "./Notifications";
 
 const today = GetToday();
@@ -17,13 +16,15 @@ const lastWeek = today.minus({ weeks: 1 });
 const inFourDays = today.plus({ days: 4 });
 const thresholdDay = today.plus({ days: 5 }); // mirrors the notificationThreshold mock value
 
+// Mutable hash list referenced lazily by the NotificationsStore mock.
+let notifiedHashes: string[] = ["deadbeef", "cafebabe"];
+
 vi.mock("./Stores", () => {
   return {
     SettingsStore: {
       get: vi.fn((key) => {
-        if (key === "notificationThreshold") {
-          return 5;
-        }
+        if (key === "notificationThreshold") return 5;
+        if (key === "notificationsAllowed") return true;
         return undefined;
       }),
     },
@@ -41,57 +42,30 @@ vi.mock("./Stores", () => {
       }),
     },
     NotificationsStore: {
-      get: vi.fn(() => [
-        "80ec2a9b5c90483a077107a7c67b97859c3201f3551aef3e752bfa03f8eb3e6b",
-        "d501a7388cde39b1ce79c3457228188b51696a8a8f578147ce83b89ee1d9b15f",
-      ]),
-      set: vi.fn(),
+      get: vi.fn(() => notifiedHashes),
+      set: vi.fn((_key: string, value: string[]) => {
+        notifiedHashes = value;
+      }),
     },
   };
 });
 
-vi.mock("./index.js", () => {
-  return {
-    mainWindow: {
-      webContents: {
-        send: vi.fn(),
-      },
-    },
-  };
-});
+// Web Notification API stub.
+const NotificationMock = vi.fn();
 
-vi.mock(import("./Notifications"), async (importOriginal) => {
-  const actual = await importOriginal();
-  return {
-    ...actual,
-  };
-});
-
-vi.mock("path", () => {
-  return {
-    default: {
-      join: vi.fn(),
-    },
-  };
-});
-
-vi.mock("electron", () => {
-  return {
-    Notification: vi.fn(function () {
-      return {
-        show: vi.fn(),
-      };
+beforeEach(() => {
+  vi.clearAllMocks();
+  notifiedHashes = ["deadbeef", "cafebabe"];
+  vi.stubGlobal(
+    "Notification",
+    Object.assign(NotificationMock, {
+      permission: "granted",
+      requestPermission: vi.fn().mockResolvedValue("granted"),
     }),
-    app: {
-      getPath: vi.fn().mockReturnValue(""),
-    },
-  };
+  );
 });
 
 describe("MustNotify", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
   it("Successful if date is today", () => {
     expect(MustNotify(today, thresholdDay)).toBe(true);
   });
@@ -114,9 +88,6 @@ describe("MustNotify", () => {
 });
 
 describe("CreateTitle", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
   it("`Due today` if due date is today", () => {
     expect(CreateTitle(today, today)).toBe("Due today");
   });
@@ -136,29 +107,14 @@ describe("CreateTitle", () => {
 });
 
 describe("SuppressNotification", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
   it("Suppressed when hash is found in hash list", () => {
     expect(
-      SuppressNotification(
-        today,
-        "",
-        "d501a7388cde39b1ce79c3457228188b51696a8a8f578147ce83b89ee1d9b15f",
-        today,
-        thresholdDay,
-      ),
+      SuppressNotification(today, "", "cafebabe", today, thresholdDay),
     ).toBe(true);
   });
   it("Not suppressed when hash is not found in hash list", () => {
     expect(
-      SuppressNotification(
-        today,
-        "",
-        "21e121097b76efe0af72eb9a050efb20f2b8415c726378edabdc60f131720a16",
-        today,
-        thresholdDay,
-      ),
+      SuppressNotification(today, "", "00000000", today, thresholdDay),
     ).toBe(false);
   });
   it("Not suppressed when due date is between today and threshold date", () => {
@@ -201,10 +157,6 @@ describe("SuppressNotification", () => {
 });
 
 describe("CountBadge", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
   it("Increments badge count when due date is within threshold window", () => {
     const badge = { count: 0 };
     CountBadge(today, badge, thresholdDay);
@@ -239,17 +191,14 @@ describe("CountBadge", () => {
 });
 
 describe("HandleNotification", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
   it("Fires notification and persists hash when due date is today and not previously notified", () => {
     const badge = { count: 0 };
     const uniqueBody = "unique-body-never-seen-before-xyz";
     HandleNotification(today.toISODate()!, uniqueBody, badge);
 
     expect(badge.count).toBe(1);
-    expect(Notification).toHaveBeenCalledWith(
+    expect(NotificationMock).toHaveBeenCalledWith(
+      expect.any(String),
       expect.objectContaining({ body: uniqueBody }),
     );
   });
@@ -263,7 +212,7 @@ describe("HandleNotification", () => {
     );
 
     expect(badge.count).toBe(1);
-    expect(Notification).not.toHaveBeenCalled();
+    expect(NotificationMock).not.toHaveBeenCalled();
   });
 
   it("Does not fire notification and does not increment badge when due date is next week", () => {
@@ -275,7 +224,7 @@ describe("HandleNotification", () => {
     );
 
     expect(badge.count).toBe(0);
-    expect(Notification).not.toHaveBeenCalled();
+    expect(NotificationMock).not.toHaveBeenCalled();
   });
 
   it("Does not fire notification and does not increment badge when due date is not set", () => {
@@ -287,7 +236,7 @@ describe("HandleNotification", () => {
     );
 
     expect(badge.count).toBe(0);
-    expect(Notification).not.toHaveBeenCalled();
+    expect(NotificationMock).not.toHaveBeenCalled();
   });
 
   it("Does not fire notification and does not increment badge when body is empty", () => {
@@ -295,21 +244,17 @@ describe("HandleNotification", () => {
     HandleNotification(today.toISODate()!, "", badge);
 
     expect(badge.count).toBe(0);
-    expect(Notification).not.toHaveBeenCalled();
+    expect(NotificationMock).not.toHaveBeenCalled();
   });
 
   it("Does not fire notification but still increments badge when hash was already notified", () => {
     const badge = { count: 0 };
-    // Find a body whose SHA-256 matches one of the hashes pre-seeded in the NotificationsStore mock
-    const seededHash =
-      "d501a7388cde39b1ce79c3457228188b51696a8a8f578147ce83b89ee1d9b15f";
-    // Produce a body by brute-forcing is impractical; instead we spy on crypto to return the seeded hash
-    vi.spyOn(crypto, "createHash").mockReturnValueOnce({
-      update: () => ({ digest: () => seededHash }),
-    } as unknown as ReturnType<typeof crypto.createHash>);
-    HandleNotification(today.toISODate()!, "some body", badge);
+    const body = "some body";
+    // Seed the store with this body's hash so it counts as already notified.
+    notifiedHashes = [hashString(body)];
+    HandleNotification(today.toISODate()!, body, badge);
 
     expect(badge.count).toBe(1);
-    expect(Notification).not.toHaveBeenCalled();
+    expect(NotificationMock).not.toHaveBeenCalled();
   });
 });

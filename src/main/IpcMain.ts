@@ -1,15 +1,15 @@
-import { ipcMain, app, IpcMainEvent, clipboard, shell } from "electron";
+import { handle, IpcEvent } from "../web/bus";
 import { dataRequest } from "./DataRequest/DataRequest";
 import { changeCompleteState } from "./DataRequest/ChangeCompleteState";
 import { writeSingleTodoToFile, removeLineFromFile } from "./File/Write";
 import { archiveTodos, checkArchiveReadiness } from "./File/Archive";
-import { SettingsStore, FiltersStore, NotificationsStore } from "./Stores";
+import { FiltersStore } from "./Stores";
 import { HandleError } from "./Shared";
 import { registerTodoFile, activateFile, removeFile } from "./File/File";
 import { openFile, createFile } from "./File/Dialog";
 import { createTodoObject } from "./DataRequest/CreateTodoObjects";
 
-function handleDataRequest(event: IpcMainEvent, searchString: string) {
+function handleDataRequest(event: IpcEvent, searchString: string) {
   try {
     const requestedData = dataRequest(searchString);
     event.reply("requestData", requestedData);
@@ -19,7 +19,7 @@ function handleDataRequest(event: IpcMainEvent, searchString: string) {
 }
 
 function handleUpdateAttributeFields(
-  event: IpcMainEvent,
+  event: IpcEvent,
   index: number,
   string: string,
 ) {
@@ -32,7 +32,7 @@ function handleUpdateAttributeFields(
 }
 
 function handleUpdateTodoObject(
-  event: IpcMainEvent,
+  event: IpcEvent,
   index: number,
   string: string,
   attributeType: string,
@@ -52,7 +52,7 @@ function handleUpdateTodoObject(
 }
 
 function handleWriteTodoToFile(
-  _: IpcMainEvent,
+  _: IpcEvent,
   index: number,
   string: string,
   state: boolean,
@@ -79,28 +79,7 @@ function handleWriteTodoToFile(
   }
 }
 
-function handleStoreGetConfig(event: IpcMainEvent, value: string) {
-  try {
-    event.returnValue = SettingsStore.get(value);
-  } catch (error) {
-    if (error instanceof Error) HandleError(error);
-  }
-}
-
-function handleStoreSetConfig(_: IpcMainEvent, key: string, value: unknown) {
-  try {
-    SettingsStore.set(key, value);
-    console.log(`Set ${key} to ${value}`);
-  } catch (error) {
-    if (error instanceof Error) HandleError(error);
-  }
-}
-
-function handleStoreSetFilters(
-  _: IpcMainEvent,
-  key: string,
-  value: unknown,
-): void {
+function handleStoreSetFilters(_: IpcEvent, key: string, value: unknown): void {
   try {
     FiltersStore.set(key, value);
   } catch (error) {
@@ -108,26 +87,7 @@ function handleStoreSetFilters(
   }
 }
 
-function handleStoreGetFilters(event: IpcMainEvent, value: string): void {
-  try {
-    event.returnValue = FiltersStore.get(value);
-  } catch (error) {
-    if (error instanceof Error) HandleError(error);
-  }
-}
-
-function handleStoreSetNotifiedTodoObjects(
-  _: IpcMainEvent,
-  value: unknown,
-): void {
-  try {
-    NotificationsStore.set("notificationHashes", value);
-  } catch (error) {
-    if (error instanceof Error) HandleError(error);
-  }
-}
-
-function handleSetFile(_: IpcMainEvent, index: number): void {
+function handleSetFile(_: IpcEvent, index: number): void {
   try {
     activateFile(index);
   } catch (error) {
@@ -135,7 +95,7 @@ function handleSetFile(_: IpcMainEvent, index: number): void {
   }
 }
 
-function handleRemoveFile(_: IpcMainEvent, index: number): void {
+function handleRemoveFile(_: IpcEvent, index: number): void {
   try {
     removeFile(index);
   } catch (error) {
@@ -143,7 +103,7 @@ function handleRemoveFile(_: IpcMainEvent, index: number): void {
   }
 }
 
-function handleAddFile(_: IpcMainEvent, filePath: string): void {
+function handleAddFile(_: IpcEvent, filePath: string): void {
   try {
     registerTodoFile(filePath, null);
   } catch (error) {
@@ -151,19 +111,16 @@ function handleAddFile(_: IpcMainEvent, filePath: string): void {
   }
 }
 
-function handleRevealInFileManager(
-  _: IpcMainEvent,
-  pathToReveal: string,
-): void {
-  try {
-    shell.showItemInFolder(pathToReveal);
-  } catch (error) {
-    if (error instanceof Error) HandleError(error);
-  }
+function handleRevealInFileManager(event: IpcEvent): void {
+  // No web equivalent for revealing a file in the OS file manager.
+  event.reply(
+    "responseFromMainProcess",
+    "Revealing files in the file manager is not available in the web version.",
+  );
 }
 
 async function handleOpenFile(
-  _: IpcMainEvent,
+  _: IpcEvent,
   setDoneFile: boolean,
 ): Promise<void> {
   try {
@@ -174,7 +131,7 @@ async function handleOpenFile(
 }
 
 async function handleCreateFile(
-  _: IpcMainEvent,
+  _: IpcEvent,
   setDoneFile: boolean,
 ): Promise<void> {
   try {
@@ -184,7 +141,7 @@ async function handleCreateFile(
   }
 }
 
-function handleRemoveLineFromFile(_: IpcMainEvent, index: number) {
+function handleRemoveLineFromFile(_: IpcEvent, index: number) {
   try {
     removeLineFromFile(index);
   } catch (error) {
@@ -192,7 +149,7 @@ function handleRemoveLineFromFile(_: IpcMainEvent, index: number) {
   }
 }
 
-function handleArchiveTodos(event: IpcMainEvent): void {
+function handleArchiveTodos(event: IpcEvent): void {
   try {
     const archivingResult = archiveTodos();
     event.reply("responseFromMainProcess", archivingResult);
@@ -201,65 +158,47 @@ function handleArchiveTodos(event: IpcMainEvent): void {
   }
 }
 
-function handleSaveToClipboard(event: IpcMainEvent, string: string): void {
+async function handleSaveToClipboard(
+  event: IpcEvent,
+  string: string,
+): Promise<void> {
   try {
-    clipboard.writeText(string);
+    await navigator.clipboard.writeText(string);
     event.reply("responseFromMainProcess", "Copied to clipboard: " + string);
   } catch (error) {
     if (error instanceof Error) HandleError(error);
   }
 }
 
-function handleOpenInBrowser(_: IpcMainEvent, url: string): void {
+function handleOpenInBrowser(_: IpcEvent, url: string): void {
   try {
-    shell?.openExternal(url);
+    window.open(url, "_blank", "noopener,noreferrer");
   } catch (error) {
     if (error instanceof Error) HandleError(error);
   }
 }
 
-function removeEventListeners(): void {
-  ipcMain.off("storeGetConfig", handleStoreGetConfig);
-  ipcMain.off("storeSetConfig", handleStoreSetConfig);
-  ipcMain.off("storeSetFilters", handleStoreSetFilters);
-  ipcMain.off("storeGetFilters", handleStoreGetFilters);
-  ipcMain.off("storeSetNotifiedTodoObjects", handleStoreSetNotifiedTodoObjects);
-  ipcMain.off("setFile", handleSetFile);
-  ipcMain.off("removeFile", handleRemoveFile);
-  ipcMain.off("openFile", handleOpenFile);
-  ipcMain.off("createFile", handleCreateFile);
-  ipcMain.off("updateAttributeFields", handleUpdateAttributeFields);
-  ipcMain.off("openInBrowser", handleOpenInBrowser);
-  ipcMain.off("requestData", handleDataRequest);
-  ipcMain.off("writeSingleTodoToFile", handleWriteTodoToFile);
-  ipcMain.off("archiveTodos", handleArchiveTodos);
-  ipcMain.off("addFile", handleAddFile);
-  ipcMain.off("saveToClipboard", handleSaveToClipboard);
-  ipcMain.off("revealInFileManager", handleRevealInFileManager);
-  ipcMain.off("removeLineFromFile", handleRemoveLineFromFile);
-  ipcMain.off("updateTodoObject", handleUpdateTodoObject);
-  ipcMain.off("requestArchive", checkArchiveReadiness);
+function handleArchiveReadiness(_: IpcEvent): void {
+  try {
+    checkArchiveReadiness();
+  } catch (error) {
+    if (error instanceof Error) HandleError(error);
+  }
 }
 
-app.on("before-quit", () => removeEventListeners());
-
-ipcMain.on("storeGetConfig", handleStoreGetConfig);
-ipcMain.on("storeSetConfig", handleStoreSetConfig);
-ipcMain.on("storeSetFilters", handleStoreSetFilters);
-ipcMain.on("storeGetFilters", handleStoreGetFilters);
-ipcMain.on("storeSetNotifiedTodoObjects", handleStoreSetNotifiedTodoObjects);
-ipcMain.on("setFile", handleSetFile);
-ipcMain.on("removeFile", handleRemoveFile);
-ipcMain.on("openFile", handleOpenFile);
-ipcMain.on("createFile", handleCreateFile);
-ipcMain.on("updateAttributeFields", handleUpdateAttributeFields);
-ipcMain.on("openInBrowser", handleOpenInBrowser);
-ipcMain.on("requestData", handleDataRequest);
-ipcMain.on("writeSingleTodoToFile", handleWriteTodoToFile);
-ipcMain.on("archiveTodos", handleArchiveTodos);
-ipcMain.on("addFile", handleAddFile);
-ipcMain.on("saveToClipboard", handleSaveToClipboard);
-ipcMain.on("revealInFileManager", handleRevealInFileManager);
-ipcMain.on("removeLineFromFile", handleRemoveLineFromFile);
-ipcMain.on("updateTodoObject", handleUpdateTodoObject);
-ipcMain.on("requestArchive", checkArchiveReadiness);
+handle("storeSetFilters", handleStoreSetFilters);
+handle("setFile", handleSetFile);
+handle("removeFile", handleRemoveFile);
+handle("addFile", handleAddFile);
+handle("openFile", handleOpenFile);
+handle("createFile", handleCreateFile);
+handle("updateAttributeFields", handleUpdateAttributeFields);
+handle("openInBrowser", handleOpenInBrowser);
+handle("requestData", handleDataRequest);
+handle("writeSingleTodoToFile", handleWriteTodoToFile);
+handle("archiveTodos", handleArchiveTodos);
+handle("saveToClipboard", handleSaveToClipboard);
+handle("revealInFileManager", handleRevealInFileManager);
+handle("removeLineFromFile", handleRemoveLineFromFile);
+handle("updateTodoObject", handleUpdateTodoObject);
+handle("requestArchive", handleArchiveReadiness);
